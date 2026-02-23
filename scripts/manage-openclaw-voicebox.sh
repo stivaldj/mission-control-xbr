@@ -145,7 +145,10 @@ restart_gateway_with_tts_env() {
 
 gw_call() {
   local method="$1"
-  local params="${2:-{}}"
+  local params="{}"
+  if [[ $# -ge 2 ]]; then
+    params="$2"
+  fi
   local token
   token="$(jq -r '.gateway.auth.token // empty' "$OPENCLAW_CONFIG")"
   "$OPENCLAW_BIN" gateway call "$method" \
@@ -166,10 +169,16 @@ configure_tts_provider() {
 
 test_tts_convert() {
   echo "Executando teste real de conversão TTS..."
-  local out audio_path
+  local out audio_path provider
   out="$(gw_call "tts.convert" '{"text":"Teste de voz do OpenClaw com Voicebox."}')"
   echo "$out" > /tmp/oc_tts_convert.json
-  audio_path="$(echo "$out" | jq -r '.result.audioPath // empty')"
+  audio_path="$(echo "$out" | jq -r '.audioPath // .result.audioPath // empty')"
+  provider="$(echo "$out" | jq -r '.provider // .result.provider // empty')"
+  [[ "$provider" == "openai" ]] || {
+    echo "TTS não usou provider openai/adapter (provider atual: ${provider:-desconhecido})." >&2
+    cat /tmp/oc_tts_convert.json >&2
+    exit 1
+  }
   [[ -n "$audio_path" ]] || { echo "Gateway não retornou audioPath." >&2; cat /tmp/oc_tts_convert.json >&2; exit 1; }
   [[ -s "$audio_path" ]] || { echo "Áudio retornado não existe ou está vazio: $audio_path" >&2; exit 1; }
   echo "Teste OK. Áudio gerado: $audio_path"
